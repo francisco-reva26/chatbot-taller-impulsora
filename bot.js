@@ -60,6 +60,14 @@
 //    fotos o mensajes cortos ya no se tratan como solicitud de cliente.
 //    Si ya hay serie/VIN, la unidad está identificada y no se vuelve
 //    a preguntar el equipo: se canaliza con la foto y la serie.
+//  - Evaluación general (2026-12-04): el bot evalúa el mensaje en
+//    general, sin depender de que el número esté en una lista. Solo
+//    atiende una refacción cuando trae señal clara de pedido (verbo,
+//    pieza, código, pregunta, foto, serie, equipo) o es seguimiento de
+//    una solicitud en curso; un reenvío de paquetería, teléfonos o
+//    información de envío se queda en silencio. La información de
+//    logística tampoco se guarda como pedido, y si la conversación ya
+//    es de logística, una foto posterior tampoco se toma como pieza.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -322,6 +330,41 @@ function esMedida(text) {
   return sustantivos.length === 0;
 }
 
+// Información de paquetería o negocio (reenvío de guía, teléfonos,
+// "recibe", "Paquetexpress", "adquisición mercancía"): no es una
+// solicitud de pieza, es información para una persona del taller.
+// (2026-12-04: el dueño reenvió datos de envío y el bot lo interrogó.)
+function esLogistica(text) {
+  const t = norm(text || '');
+  if (!t) return false;
+  return /\b(paquetexpress|tres guerras|tresguerras|recibe|recibo|guia|guias|envio|envios|enviar|paquete|paquetes|adquisicion|mercancia|mercancía|cel|celular|telefono|teléfono|amarrar)\b/.test(t);
+}
+
+// Evaluación general del contexto (2026-12-04): el bot decide si el
+// mensaje es una solicitud o algo que no le toca, sin depender de que
+// el número esté en una lista. Solo se atiende cuando el mensaje trae
+// una señal clara de pedido o es un seguimiento de una solicitud ya
+// en curso; lo demás (un reenvío de paquetería, información de envío,
+// una respuesta a una persona) se queda en silencio.
+function esSolicitudGeneral(text, hasPhoto, f, esperaRespuesta, serieEnMensaje, refaccionAntes) {
+  const t = norm(text || '');
+  if (esperaRespuesta) return true;
+  if (/\b(busco|necesito|quiero|ocupo|tienes|tienen|hay|precio|cuanto|cuánto|cotiza|cotizar|me urge|me hace falta|me puedes|me puede|quisiera|ando buscando|ando|me interesa|me interesan|manejas|manejan|venden|vendes)\b/.test(t)) return true;
+  if (/\?/.test(text || '')) return true;
+  if (serieEnMensaje) return true;
+  if (/\b(valeo|spheros|eberspacher|eberspächer|cc450|cc355)\b/.test(t)) return true;
+  if (isGreeting(text)) return true;
+  if (/^(algo|no se|no sé|mm+|eh+|mmm+|e)$/.test(t)) return true;
+  if (hasPhoto) return !f.esLogistica;
+  // Pieza o equipo reconocido en este mensaje: es una solicitud,
+  // aunque mencione envío.
+  if ((f.refaccion || f.equipo) && !refaccionAntes) return true;
+  // Seguimiento de una solicitud en curso, salvo que sea logística.
+  if ((f.refaccion || f.equipo || f.pedido) && !esLogistica(text)) return true;
+  if (esLogistica(text)) f.esLogistica = true;
+  return false;
+}
+
 // --- Estado de conversación ----------------------------------------------
 // fields: { nombre, empresa, ruta, numeroUnidad, chasis, equipo, refaccion,
 //           falla, tipo, foto (mediaId), producto }
@@ -372,6 +415,10 @@ function handleMessage(conv, msg) {
   const intentAntes = conv.intent;
   if (!conv.intent) conv.intent = detectIntent(text);
   const f = conv.fields;
+  // Si ya había una pieza reconocida antes de este mensaje (p. ej. por
+  // una foto): sirve para distinguir una solicitud nueva de un
+  // seguimiento. (Evaluación general del contexto, 2026-12-04.)
+  const refaccionAntes = !!f.refaccion;
   // Si la conversación empezó con un saludo, el intent quedó en
   // 'refaccion'; si el siguiente mensaje es claramente de otro tema
   // (factura, garantía, guía, pago, estatus, servicio, proveedor),
@@ -405,8 +452,9 @@ function handleMessage(conv, msg) {
 
   // Guardar lo que el cliente pidió con sus propias palabras (p. ej.
   // "sello para tm65"): es lo que debe llegar en el aviso a almacén, no el
-  // título genérico de la sección del catálogo.
-  if (conv.intent === 'refaccion' && text && !f.pedido) {
+  // título genérico de la sección del catálogo. La información de
+  // logística no es un pedido: no se guarda como tal.
+  if (conv.intent === 'refaccion' && text && !f.pedido && !esLogistica(text)) {
     f.pedido = text.replace(/^(hola|buenas tardes|buenas noches|buenos d[ií]as|qu[eé] tal|buenas)[,\s]*/i, '').trim().slice(0, 120);
   }
 
@@ -631,6 +679,11 @@ function handleMessage(conv, msg) {
   }
 
   // --- Refacción (flujo principal)
+  // Contexto primero (2026-12-04): si el mensaje no es una solicitud
+  // ni un seguimiento (p. ej. un reenvío de paquetería o información
+  // de envío), no se atiende, sin importar el número. No se depende
+  // de la lista de conocidos.
+  if (conv.intent === 'refaccion' && !esSolicitudGeneral(text, hasPhoto, f, esperaRespuesta, serieEnMensaje, refaccionAntes)) return { reply: null, solicitud: null, close: false };
   if (asksPrice(text)) {
     // No se da precio; se sigue tomando la solicitud.
     if (!f.equipo && !f.refaccion) return { reply: SIN_PRECIO_MSG + ' ¿Qué pieza es? Me dice el equipo y el código, o me manda una foto.', solicitud: null, close: false };

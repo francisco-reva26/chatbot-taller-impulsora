@@ -439,5 +439,27 @@ check('"Adquisición mercancía" NO se toma como nombre', r.reply && /nombre/i.t
 r = say(c, 'Juan Pérez');
 check('nombre real sí se toma y canaliza', !!r.solicitud && r.close, JSON.stringify(r));
 
+// 21. Evaluación general (2026-12-04): un reenvío de paquetería o
+// información de envío no dispara el cuestionario, sin importar el
+// número; una solicitud real sí se atiende.
+c = conv();
+r = say(c, 'Cel. 6241764695 / 6242373143');
+check('teléfonos en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+r = say(c, 'Recibe jose juan castillo Casio/Cristian Celin Castillo Casio');
+check('destinatario de envío en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+r = say(c, 'Paquetexpress o tres guerras');
+check('paquetería en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+r = say(c, 'Para amarrar estos equipos Christian');
+check('frase de amarre en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+r = say(c, '', 'mediaFoto');
+check('foto tras logística en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+check('logística no se guarda como pedido', !c.fields.pedido, JSON.stringify(c.fields));
+c = conv();
+r = say(c, 'busco un compresor TM65');
+check('solicitud real sí se atiende', r.reply && /nombre/i.test(r.reply), r.reply);
+c = conv();
+r = say(c, '¿tienen el sello para TM65?');
+check('pregunta por pieza sí se atiende', r.reply !== null, JSON.stringify(r));
+
 console.log(`\n${pass} pasaron, ${fail} fallaron`);
 process.exit(fail ? 1 : 0);
