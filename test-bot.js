@@ -404,5 +404,24 @@ c = bot.newConversation('526674603088');
 r = say(c, 'busco un compresor TM65');
 check('personal: ni una solicitud clara se contesta', r.reply === null && !r.solicitud, JSON.stringify(r));
 
+// 19. Contexto primero (2026-12-04): la serie identifica la unidad
+// y ya no se pregunta el equipo; un proveedor aprendido no dispara
+// el cuestionario con una foto.
+c = conv();
+r = say(c, '', 'mediaFoto');
+check('foto pide equipo (1a vez)', r.reply && /para qué equipo es la pieza/.test(r.reply), r.reply);
+r = say(c, '3HBBZMMN2VL492690');
+check('serie tras foto ya no pide equipo, pide nombre', r.reply && /nombre/i.test(r.reply) && !/equipo/i.test(r.reply), r.reply);
+c = conv();
+r = say(c, 'BUEN DIA PARA COMENTARLE QUE EL GAS SUBIRA DE PRECIO');
+check('aviso marca al remitente como proveedor', r.reply === null && c.fields.esProveedor === true, JSON.stringify(c.fields));
+r = say(c, '', 'mediaFoto');
+check('foto de proveedor aprendido en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+c = conv();
+r = say(c, 'SI TENGO 2921.24 MAS IVA');
+check('respuesta de proveedor marca proveedor', r.reply === null && c.fields.esProveedor === true, JSON.stringify(c.fields));
+r = say(c, 'De 3X1');
+check('proveedor aprendido: medida en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+
 console.log(`\n${pass} pasaron, ${fail} fallaron`);
 process.exit(fail ? 1 : 0);

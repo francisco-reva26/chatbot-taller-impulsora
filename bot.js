@@ -54,6 +54,12 @@
 //    le contesta; a un proveedor conocido solo le canaliza una oferta
 //    nueva. Así un volante de cierre o una respuesta corta no disparan
 //    el cuestionario.
+//  - Contexto primero (2026-12-04, los tres casos): el bot entiende el
+//    contexto antes de preguntar. Si el remitente ya mandó un aviso o
+//    una respuesta de proveedor, queda marcado como proveedor y sus
+//    fotos o mensajes cortos ya no se tratan como solicitud de cliente.
+//    Si ya hay serie/VIN, la unidad está identificada y no se vuelve
+//    a preguntar el equipo: se canaliza con la foto y la serie.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -351,7 +357,8 @@ function handleMessage(conv, msg) {
 
   // Fluido, no robótico: si el mensaje es la respuesta de un proveedor
   // (precio/disponibilidad), no contestar: es para quien preguntó.
-  if (text && isSupplierAnswer(text)) return { reply: null, solicitud: null, close: false };
+  // Se marca al remitente como proveedor para el contexto futuro.
+  if (text && isSupplierAnswer(text)) { conv.fields.esProveedor = true; return { reply: null, solicitud: null, close: false }; }
   // Si le dicen que se equivocó de número, disculparse y cerrar: no insistir.
   if (text && /\b(se equivoco|te equivocaste|numero equivocado|número equivocado|no es (aquí|aqui|este numero|este número))\b/.test(norm(text))) {
     conv.cerrada = true; conv.cerradaAt = new Date().toISOString();
@@ -387,14 +394,14 @@ function handleMessage(conv, msg) {
   // para las personas del taller, no una solicitud al bot. Silencio,
   // salvo que el bot esté esperando una respuesta a su propia pregunta
   // o que el mensaje traiga una foto (una foto es de la pieza o unidad).
-  if (text && !hasPhoto && !esperaRespuesta && isAnnouncement(text)) return { reply: null, solicitud: null, close: false };
+  if (text && !hasPhoto && !esperaRespuesta && isAnnouncement(text)) { f.esProveedor = true; return { reply: null, solicitud: null, close: false }; }
   if (text && !esperaRespuesta && isAck(text)) return { reply: null, solicitud: null, close: false };
   // Una medida suelta ("De 3X1") es una respuesta, no una solicitud.
   // (2026-12-04, caso Héctor Impulsora.)
   if (text && !esperaRespuesta && esMedida(text)) return { reply: null, solicitud: null, close: false };
-  // Proveedor conocido: solo se le canaliza una oferta nueva; un aviso,
-  // una foto o una respuesta corta es para una persona del taller.
-  if ((conocidos.proveedores || []).includes(conv.waId) && conv.intent !== 'proveedor') return { reply: null, solicitud: null, close: false };
+  // Proveedor conocido o aprendido: solo se le canaliza una oferta nueva;
+  // un aviso, una foto o una respuesta corta es para una persona del taller.
+  if (((conocidos.proveedores || []).includes(conv.waId) || f.esProveedor) && conv.intent !== 'proveedor') return { reply: null, solicitud: null, close: false };
 
   // Guardar lo que el cliente pidió con sus propias palabras (p. ej.
   // "sello para tm65"): es lo que debe llegar en el aviso a almacén, no el
@@ -655,12 +662,16 @@ function handleMessage(conv, msg) {
   // caso Godoy: el cliente mandó foto + series y el bot preguntó lo
   // mismo 5 veces.)
   if (f.refaccion === 'foto de la pieza' && !f.equipo) {
-    const n = f._preguntoEquipoFoto || 0;
-    f._preguntoEquipoFoto = n + 1;
-    if (n === 0) return { reply: 'Ya tengo la foto, ¿para qué equipo es la pieza?', solicitud: null, close: false };
-    if (n === 1) return { reply: '¿Me dice para qué equipo es? Valeo, Spheros CC450, CC355 o Eberspächer.', solicitud: null, close: false };
-    // Ya se preguntó dos veces: se sigue el flujo (nombre y canalizar
-    // con la foto y las series que haya mandado).
+    // Si ya hay serie/VIN, la unidad está identificada: no se pregunta
+    // el equipo, se canaliza con la foto y la serie.
+    if (!(f.series && f.series.length)) {
+      const n = f._preguntoEquipoFoto || 0;
+      f._preguntoEquipoFoto = n + 1;
+      if (n === 0) return { reply: 'Ya tengo la foto, ¿para qué equipo es la pieza?', solicitud: null, close: false };
+      if (n === 1) return { reply: '¿Me dice para qué equipo es? Valeo, Spheros CC450, CC355 o Eberspächer.', solicitud: null, close: false };
+      // Ya se preguntó dos veces: se sigue el flujo (nombre y canalizar
+      // con la foto y las series que haya mandado).
+    }
   }
   // Número no registrado (sin nombre): pedir el nombre del cliente antes
   // de canalizar, para que la solicitud llegue con quién la pide.
