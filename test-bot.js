@@ -364,5 +364,20 @@ c = conv();
 r = say(c, 'precio del compresor TM65');
 check('precio de pieza toma la solicitud sin dar precio', r.reply && /nombre/i.test(r.reply), r.reply);
 
+// 17. Foto + series (2026-12-04, caso Godoy): el bot no repite la
+// pregunta del equipo y las series llegan a la solicitud para Manuel.
+c = conv();
+r = say(c, '', 'mediaFoto');
+check('foto pide equipo (1a vez)', r.reply && /para qué equipo es la pieza/.test(r.reply), r.reply);
+r = say(c, 'Godoy OF 6\nGodoy OF 7');
+check('foto + OF pide equipo variante (2a vez)', r.reply && /Valeo, Spheros CC450/.test(r.reply), r.reply);
+r = say(c, '3HBBZMMN2VL492690');
+check('1a serie pide el nombre (no repite equipo)', r.reply && /nombre/i.test(r.reply) && !/equipo/i.test(r.reply), r.reply);
+r = say(c, '3HBBZMMN6VL492689');
+check('2a serie no repite la pregunta del nombre', r.reply === null, JSON.stringify(r));
+r = say(c, 'Juan Pérez');
+check('con el nombre canaliza con foto y series', !!r.solicitud && r.close && /3HBBZMMN2VL492690/.test(r.solicitud.resumen) && /3HBBZMMN6VL492689/.test(r.solicitud.resumen), JSON.stringify(r.solicitud && r.solicitud.resumen));
+check('solicitud guarda las dos series', r.solicitud && r.solicitud.fields.series && r.solicitud.fields.series.length === 2, JSON.stringify(r.solicitud && r.solicitud.fields));
+
 console.log(`\n${pass} pasaron, ${fail} fallaron`);
 process.exit(fail ? 1 : 0);

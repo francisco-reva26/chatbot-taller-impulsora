@@ -41,6 +41,12 @@
 //    bot no contesta nada: esa información es para las personas del
 //    taller. Igual para los temas de oficina: la palabra sola ("factura",
 //    "pagos") no es una solicitud; hace falta que la pidan.
+//  - Foto + series (2026-12-04, caso Godoy): el cliente a veces manda
+//    foto de la pieza con la serie (VIN) para que Manuel la marque en
+//    su libreta. La serie se guarda y llega en la solicitud. La pregunta
+//    por el equipo no se repite igual: dos variantes y luego se canaliza
+//    con lo que hay; si ya se pidió el nombre y llega otra serie, no se
+//    repite la pregunta del nombre.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -298,6 +304,7 @@ function handleMessage(conv, msg) {
   const hasPhoto = !!msg.imageId;
   const now = new Date().toISOString();
   conv.lastClientAt = now;
+  let serieEnMensaje = false; // true si este mensaje trae una serie/VIN
 
   // Conversación cerrada: solo se reabre si el cliente escribe algo nuevo
   // con sustancia. Un simple "gracias / es todo" no crea otra solicitud.
@@ -395,6 +402,17 @@ function handleMessage(conv, msg) {
     if (m && !f.nombre) f.nombre = m[1].trim();
     const ch = text.match(/chasis[:\s]*([A-Za-z0-9]{4,})/i);
     if (ch && !f.chasis) f.chasis = ch[1].toUpperCase();
+    // Serie suelta (VIN de 17 caracteres, p. ej. 3HBBZMMN2VL492690): el
+    // cliente la manda para que Manuel la marque en su libreta. Se guarda
+    // para que llegue en la solicitud canalizada.
+    const serie = text.match(/\b([A-HJ-NPR-Z0-9]{17})\b/i);
+    if (serie) {
+      const s = serie[1].toUpperCase();
+      if (!f.series) f.series = [];
+      if (!f.series.includes(s)) f.series.push(s);
+      if (!f.chasis) f.chasis = s;
+      serieEnMensaje = true;
+    }
     const ruta = text.match(/ruta[:\s]*([A-Za-z0-9 .\-]{2,30})/i);
     if (ruta && !f.ruta) f.ruta = ruta[1].trim();
   }
@@ -595,15 +613,30 @@ function handleMessage(conv, msg) {
     if (n === 2) return { reply: 'Quedo al pendiente, en cuanto me diga la pieza o me mande una foto le tomo la solicitud.', solicitud: null, close: false };
     return { reply: null, solicitud: null, close: false };
   }
-  // Foto sin datos de la pieza: ahí sí se pregunta el equipo.
+  // Foto sin datos de la pieza: ahí sí se pregunta el equipo. No se
+  // repite igual: dos variantes y luego se canaliza con lo que hay
+  // (foto + series), para que Manuel lo vea; no se insiste. (2026-12-04,
+  // caso Godoy: el cliente mandó foto + series y el bot preguntó lo
+  // mismo 5 veces.)
   if (f.refaccion === 'foto de la pieza' && !f.equipo) {
-    return { reply: 'Ya tengo la foto, ¿para qué equipo es la pieza?', solicitud: null, close: false };
+    const n = f._preguntoEquipoFoto || 0;
+    f._preguntoEquipoFoto = n + 1;
+    if (n === 0) return { reply: 'Ya tengo la foto, ¿para qué equipo es la pieza?', solicitud: null, close: false };
+    if (n === 1) return { reply: '¿Me dice para qué equipo es? Valeo, Spheros CC450, CC355 o Eberspächer.', solicitud: null, close: false };
+    // Ya se preguntó dos veces: se sigue el flujo (nombre y canalizar
+    // con la foto y las series que haya mandado).
   }
   // Número no registrado (sin nombre): pedir el nombre del cliente antes
   // de canalizar, para que la solicitud llegue con quién la pide.
   // Se repite lo que el cliente pidió con sus palabras, nunca el título
   // genérico de una sección del catálogo.
   if (!f.nombre) {
+    // Si ya se pidió el nombre y este mensaje es una serie (no un
+    // nombre), no se repite la pregunta: se guarda la serie y se espera
+    // el nombre en silencio. (2026-12-04, caso Godoy.)
+    if (f._pideNombre && serieEnMensaje) {
+      return { reply: null, solicitud: null, close: false };
+    }
     f._pideNombre = true;
     // Si preguntó precio, no se le repite su pregunta: se nombra la pieza.
     // Para el embrague se nombra el tipo ya definido, no el pedido genérico.
@@ -619,7 +652,7 @@ function handleMessage(conv, msg) {
   let detalle = (f.refaccion && /embrague/i.test(f.refaccion)) ? f.refaccion : (f.pedido || f.refaccion || 'refacción');
   const cod = (f.refaccion || '').match(/\(([^)]+)\)/);
   if (cod && detalle && !detalle.toLowerCase().includes(cod[1].toLowerCase().split(' / ')[0])) detalle += ' (' + cod[1] + ')';
-  const resumen = (f.nombre ? f.nombre + ' busca ' : 'Cliente busca ') + detalle + (f.equipo ? ' para ' + f.equipo : '');
+  const resumen = (f.nombre ? f.nombre + ' busca ' : 'Cliente busca ') + detalle + (f.equipo ? ' para ' + f.equipo : '') + (f.series && f.series.length ? ' — serie: ' + f.series.join(', ') : '');
   const sol = buildSolicitud(conv, 'refaccion', resumen);
   return fin(conv, { reply: CANALIZAR_MSG, solicitud: sol, close: true });
 }
