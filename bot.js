@@ -420,7 +420,10 @@ function handleMessage(conv, msg) {
   // esa respuesta es su nombre, aunque venga sin "soy / me llamo".
   if (f._pideNombre && text) {
     const t = text.replace(/^(soy|me llamo|mi nombre es|es)\s+/i, '').trim();
-    if (/^[A-Za-zÁÉÍÓÚÑáéíóúñ]+(?:\s+[A-Za-zÁÉÍÓÚÑáéíóúñ]+){0,3}$/.test(t) && t.length >= 3) {
+    // No aceptar como nombre frases de negocio o paquetería (p. ej.
+    // "Adquisición mercancía"): eso es un reenvío, no el nombre.
+    const esFraseNegocio = /\b(adquisicion|mercancia|venta|ventas|compra|compras|envio|envios|paquete|paquetes|factura|facturas|pago|pagos|guia|guias|tres guerras|paquetexpress|amarrar|equipo|equipos|recibe|cel)\b/.test(norm(t));
+    if (!esFraseNegocio && /^[A-Za-zÁÉÍÓÚÑáéíóúñ]+(?:\s+[A-Za-zÁÉÍÓÚÑáéíóúñ]+){0,3}$/.test(t) && t.length >= 3) {
       f.nombre = t; delete f._pideNombre;
     }
   }

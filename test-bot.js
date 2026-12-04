@@ -423,5 +423,21 @@ check('respuesta de proveedor marca proveedor', r.reply === null && c.fields.esP
 r = say(c, 'De 3X1');
 check('proveedor aprendido: medida en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
 
+// 20. El dueño no es cliente (2026-12-04): el bot nunca le contesta a
+// Francisco, y una frase de negocio no se toma como nombre.
+c = bot.newConversation('5216671181767'); // Francisco, dueño
+r = say(c, 'Para amarrar estos equipos Christian');
+check('dueño: mensaje en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+c = bot.newConversation('5216671181767');
+r = say(c, '', 'mediaFoto');
+check('dueño: foto en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+c = conv();
+r = say(c, 'necesito un compresor TM65');
+check('pide nombre', r.reply && /nombre/i.test(r.reply), r.reply);
+r = say(c, 'Adquisición mercancía');
+check('"Adquisición mercancía" NO se toma como nombre', r.reply && /nombre/i.test(r.reply) && !r.solicitud && !c.fields.nombre, JSON.stringify(r));
+r = say(c, 'Juan Pérez');
+check('nombre real sí se toma y canaliza', !!r.solicitud && r.close, JSON.stringify(r));
+
 console.log(`\n${pass} pasaron, ${fail} fallaron`);
 process.exit(fail ? 1 : 0);
