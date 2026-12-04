@@ -379,5 +379,30 @@ r = say(c, 'Juan Pérez');
 check('con el nombre canaliza con foto y series', !!r.solicitud && r.close && /3HBBZMMN2VL492690/.test(r.solicitud.resumen) && /3HBBZMMN6VL492689/.test(r.solicitud.resumen), JSON.stringify(r.solicitud && r.solicitud.resumen));
 check('solicitud guarda las dos series', r.solicitud && r.solicitud.fields.series && r.solicitud.fields.series.length === 2, JSON.stringify(r.solicitud && r.solicitud.fields));
 
+// 18. Medida suelta y números conocidos (2026-12-04, casos Héctor
+// Impulsora y Magda/FORTA): una medida no es solicitud; al personal
+// nunca se le contesta.
+c = conv();
+r = say(c, 'De 3X1');
+check('medida "De 3X1" en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+c = conv();
+r = say(c, '1 pulgada');
+check('medida "1 pulgada" en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+c = conv();
+r = say(c, 'donas de 1 pulgada');
+check('"donas de 1 pulgada" sí pide la pieza', r.reply && /¿Qué pieza busca\?/.test(r.reply), r.reply);
+c = conv();
+r = say(c, 'algo');
+check('"algo" sigue pidiendo la pieza (no se rompe 14d)', r.reply && /¿Qué pieza busca\?/.test(r.reply), r.reply);
+c = bot.newConversation('526674603088'); // Manuel, personal
+r = say(c, 'De 3X1');
+check('personal: "De 3X1" en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+c = bot.newConversation('526674603088');
+r = say(c, '', 'mediaFoto');
+check('personal: foto en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+c = bot.newConversation('526674603088');
+r = say(c, 'busco un compresor TM65');
+check('personal: ni una solicitud clara se contesta', r.reply === null && !r.solicitud, JSON.stringify(r));
+
 console.log(`\n${pass} pasaron, ${fail} fallaron`);
 process.exit(fail ? 1 : 0);

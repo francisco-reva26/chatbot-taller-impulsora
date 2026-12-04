@@ -47,6 +47,13 @@
 //    por el equipo no se repite igual: dos variantes y luego se canaliza
 //    con lo que hay; si ya se pidió el nombre y llega otra serie, no se
 //    repite la pregunta del nombre.
+//  - Medida suelta y números conocidos (2026-12-04, casos Héctor
+//    Impulsora y Magda/FORTA): una medida suelta ("De 3X1") no es una
+//    solicitud, es la respuesta a algo que preguntó una persona del
+//    taller. Al personal del taller (ver conocidos.json) el bot nunca
+//    le contesta; a un proveedor conocido solo le canaliza una oferta
+//    nueva. Así un volante de cierre o una respuesta corta no disparan
+//    el cuestionario.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -54,6 +61,11 @@ const path = require('path');
 const DIR = __dirname;
 const kb = JSON.parse(fs.readFileSync(path.join(DIR, 'kb.json'), 'utf8'));
 const products = JSON.parse(fs.readFileSync(path.join(DIR, 'products.json'), 'utf8'));
+// Números conocidos: personal del taller y proveedores (ver conocidos.json).
+// Al personal el bot nunca le contesta; a un proveedor solo le canaliza
+// una oferta nueva. Sin el archivo, todos se tratan como clientes.
+let conocidos = { personal: [], proveedores: [] };
+try { conocidos = JSON.parse(fs.readFileSync(path.join(DIR, 'conocidos.json'), 'utf8')); } catch { /* sin lista */ }
 
 const STOPWORDS = new Set(['para', 'necesito', 'ocupo', 'busco', 'busca', 'quiero', 'tiene', 'tienen', 'tienes', 'cuanto', 'cuesta', 'precio', 'buenas', 'tardes', 'dias', 'hola', 'favor', 'puede', 'puedes', 'seria', 'sería', 'algo', 'este', 'esta', 'esto', 'esas', 'esos', 'unos', 'unas', 'sobre', 'entre', 'cuando', 'donde', 'como', 'mas', 'muy', 'solo', 'sola']);
 const CANALIZAR_MSG = 'Listo, ya tomé tu solicitud. Una persona de almacén lo atenderá a la brevedad.';
@@ -289,6 +301,21 @@ function isAck(text) {
   return /^(si|sí|si claro|sí claro|claro|claro que si|ok|va|sale|mande|digame|dígame|enterado|de acuerdo|perfecto|gracias|muchas gracias|con gusto|a sus ordenes|correcto|asi es)\b/.test(t);
 }
 
+// Una medida o especificación suelta ("De 3X1", "1 pulgada") no es una
+// solicitud: es la respuesta a algo que preguntó una persona del taller
+// (p. ej. Héctor contestando por las donas). El bot se queda callado.
+// No aplica si el mensaje trae además la pieza ("donas de 1 pulgada").
+function esMedida(text) {
+  const t = norm(text);
+  if (!t) return false;
+  const words = t.split(' ').filter(Boolean);
+  if (words.length > 4) return false;
+  const tieneMedida = /\b\d+\s*x\s*\d+\b/.test(t) || /\b\d+(\.\d+)?\s*(pulgada|pulgadas|mm|cm|metros|metro)\b/.test(t);
+  if (!tieneMedida) return false;
+  const sustantivos = words.filter(w => w.length > 3 && !/^\d/.test(w) && !/^(pulgada|pulgadas|mm|cm|metros|metro)$/.test(w));
+  return sustantivos.length === 0;
+}
+
 // --- Estado de conversación ----------------------------------------------
 // fields: { nombre, empresa, ruta, numeroUnidad, chasis, equipo, refaccion,
 //           falla, tipo, foto (mediaId), producto }
@@ -318,6 +345,9 @@ function handleMessage(conv, msg) {
     if (nombreRegistrado) conv.fields.nombre = nombreRegistrado;
   }
   if (!text && !hasPhoto) return { reply: null, solicitud: null, close: false };
+  // Personal del taller (ver conocidos.json): el bot nunca les contesta,
+  // son de la casa y una persona los atiende directo.
+  if ((conocidos.personal || []).includes(conv.waId)) return { reply: null, solicitud: null, close: false };
 
   // Fluido, no robótico: si el mensaje es la respuesta de un proveedor
   // (precio/disponibilidad), no contestar: es para quien preguntó.
@@ -359,6 +389,12 @@ function handleMessage(conv, msg) {
   // o que el mensaje traiga una foto (una foto es de la pieza o unidad).
   if (text && !hasPhoto && !esperaRespuesta && isAnnouncement(text)) return { reply: null, solicitud: null, close: false };
   if (text && !esperaRespuesta && isAck(text)) return { reply: null, solicitud: null, close: false };
+  // Una medida suelta ("De 3X1") es una respuesta, no una solicitud.
+  // (2026-12-04, caso Héctor Impulsora.)
+  if (text && !esperaRespuesta && esMedida(text)) return { reply: null, solicitud: null, close: false };
+  // Proveedor conocido: solo se le canaliza una oferta nueva; un aviso,
+  // una foto o una respuesta corta es para una persona del taller.
+  if ((conocidos.proveedores || []).includes(conv.waId) && conv.intent !== 'proveedor') return { reply: null, solicitud: null, close: false };
 
   // Guardar lo que el cliente pidió con sus propias palabras (p. ej.
   // "sello para tm65"): es lo que debe llegar en el aviso a almacén, no el
