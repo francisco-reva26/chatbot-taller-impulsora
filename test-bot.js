@@ -439,6 +439,24 @@ check('"Adquisición mercancía" NO se toma como nombre', r.reply && /nombre/i.t
 r = say(c, 'Juan Pérez');
 check('nombre real sí se toma y canaliza', !!r.solicitud && r.close, JSON.stringify(r));
 
+// 20b. Promoción de proveedor con volante (2026-12-10, Vicente Barraza):
+// no es una solicitud de pieza; silencio y no arrastra un pedido viejo.
+c = bot.newConversation('5216672230253');
+c.intent = 'refaccion'; c.fields = { pedido: 'Que pieza Manuel', refaccion: 'foto de la pieza', _pideNombre: true };
+r = say(c, 'Buenos días que tal espero y esté bien aquí pasando a saludar y comentarle que tenemos promoción en el equipo inalámbrico de Makita al igual quedó al pendiente de cualquier cotización');
+check('promoción Makita no contesta', r.reply === null && !r.solicitud, JSON.stringify(r));
+check('promoción limpia pedido viejo y marca proveedor', !c.fields.pedido && c.fields.esProveedor === true, JSON.stringify(c.fields));
+r = say(c, '', 'img-volante-makita');
+check('volante de promoción en silencio', r.reply === null && !r.solicitud, JSON.stringify(r));
+r = say(c, 'Me llamo Vicente Barraza de abastecedora leal');
+check('nombre tras promoción no crea solicitud', r.reply === null && !r.solicitud, JSON.stringify(r));
+
+c = bot.newConversation('5216670000000');
+c.intent = 'refaccion'; c.fields = { nombre: 'Cliente', pedido: 'pedido viejo', refaccion: 'foto de la pieza', _pideNombre: true };
+c.lastClientAt = new Date(Date.now() - 25 * 3600 * 1000).toISOString();
+r = say(c, 'Buenos días, tenemos promoción y quedo al pendiente de cualquier cotización');
+check('contexto de otro día no arrastra pedido', r.reply === null && !c.fields.pedido && c.fields.nombre === 'Cliente', JSON.stringify(c.fields));
+
 // 21. Evaluación general (2026-12-04): un reenvío de paquetería o
 // información de envío no dispara el cuestionario, sin importar el
 // número; una solicitud real sí se atiende.

@@ -217,7 +217,7 @@ function isAnnouncement(text) {
   // señales de pedido.
   const t2 = t.replace(/quiero avisar(les)?/g, '');
   if (REQUEST_STRONG.test(t2)) return false;
-  if (/\b(para comentarle|para comentarles|les comento|les aviso|les informo|voy avisando|quiero avisar(les)?|para avisar(les)?|te aviso|para informarle|para informar(les)?|para que sepan|les comparto|cierre de operaciones|regreso a operaciones|ultimo dia de|inventario general|posada|aviso que|informo que|comento que|subira de precio|sube de precio|se respeta)\b/.test(t)) return true;
+  if (/\b(para comentarle|para comentarles|les comento|les aviso|les informo|voy avisando|quiero avisar(les)?|para avisar(les)?|te aviso|para informarle|para informar(les)?|para que sepan|les comparto|cierre de operaciones|regreso a operaciones|ultimo dia de|inventario general|posada|aviso que|informo que|comento que|subira de precio|sube de precio|se respeta|tenemos promocion|promocion en|precio especial|al pendiente de cualquier cotizacion|pendiente de cualquier cotizacion|pasando a saludar)\b/.test(t)) return true;
   if (/1\)/.test(t) && /2\)/.test(t) && /\b\d{1,2}\/\d{1,2}\b/.test(t)) return true;
   // "El precio es 5000": precio con un número, sin pedir nada. No aplica
   // si se pide el precio de una pieza ("precio del compresor TM65", donde
@@ -379,6 +379,14 @@ function handleMessage(conv, msg) {
   const text = (msg.text || '').trim();
   const hasPhoto = !!msg.imageId;
   const now = new Date().toISOString();
+  // Contexto vencido: un flujo abierto de otro día no se arrastra a un
+  // mensaje nuevo. Se conserva solo identidad/proveedor, no el pedido.
+  if (conv.lastClientAt && Date.now() - new Date(conv.lastClientAt).getTime() > 24 * 3600 * 1000) {
+    const keep = {};
+    if (conv.fields.nombre) keep.nombre = conv.fields.nombre;
+    if (conv.fields.esProveedor) keep.esProveedor = true;
+    conv.intent = null; conv.fields = keep; conv.cerrada = false; conv.cerradaAt = null;
+  }
   conv.lastClientAt = now;
   let serieEnMensaje = false; // true si este mensaje trae una serie/VIN
 
@@ -441,7 +449,15 @@ function handleMessage(conv, msg) {
   // para las personas del taller, no una solicitud al bot. Silencio,
   // salvo que el bot esté esperando una respuesta a su propia pregunta
   // o que el mensaje traiga una foto (una foto es de la pieza o unidad).
-  if (text && !hasPhoto && !esperaRespuesta && isAnnouncement(text)) { f.esProveedor = true; return { reply: null, solicitud: null, close: false }; }
+  if (text && isAnnouncement(text)) {
+    // Un aviso/promoción de proveedor cancela cualquier flujo viejo que
+    // haya quedado abierto (2026-12-10, caso Vicente Barraza: el bot
+    // arrastró un pedido anterior y trató el volante Makita como pieza).
+    const nombreRegistrado = f.nombre;
+    conv.intent = null; conv.fields = { esProveedor: true };
+    if (nombreRegistrado) conv.fields.nombre = nombreRegistrado;
+    return { reply: null, solicitud: null, close: false };
+  }
   if (text && !esperaRespuesta && isAck(text)) return { reply: null, solicitud: null, close: false };
   // Una medida suelta ("De 3X1") es una respuesta, no una solicitud.
   // (2026-12-04, caso Héctor Impulsora.)
